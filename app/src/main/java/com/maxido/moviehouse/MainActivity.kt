@@ -155,8 +155,7 @@ private fun HomeScreen(padding: PaddingValues, onSearch: () -> Unit, onLive: () 
                         Text("THE MOVIEHOUSE EDIT", Modifier.padding(horizontal = 11.dp, vertical = 6.dp), color = Lavender, fontSize = 9.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold)
                     }
                     Spacer(Modifier.height(12.dp))
-                    Text("Stories worth
-staying in for.", color = White, fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("Stories worth\\nstaying in for.", color = White, fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold)
                     Spacer(Modifier.height(7.dp))
                     Text("Find something that feels just right.", color = Color(0xFFD0C6E0), fontSize = 12.sp)
                     Spacer(Modifier.height(15.dp))
