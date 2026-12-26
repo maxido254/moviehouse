@@ -390,7 +390,7 @@ private fun Player(ctx: Context, url: String, title: String, onBack: () -> Unit)
         TextButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null); Text("Back") }
         Text(title, color = Color.White, modifier = Modifier.padding(12.dp))
         AndroidView(
-            factory = { PlayerView(it).apply { player = this@apply.let { player } ; useController = true } },
+            factory = { viewContext -> PlayerView(viewContext).also { view -> view.player = player; view.useController = true } },
             update = { it.player = player },
             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
         )
