@@ -143,7 +143,7 @@ class MainActivity:ComponentActivity(){
         scope.launch{if(query.isNotBlank()&&api!=null){loading=true;error=null;try{films=parse(api!!.search(query))}catch(e:Exception){error=e.message ?: "Search failed"};loading=false}}
        }){Icon(Icons.Default.Search,null)}
       })
-      TextButton(onClick={connect}){Text("Search")}
+      TextButton(onClick={connect()}){Text("Search")}
       FilmList(films){selected=it}
      }
      tab=="My List"->Blank("Your saved titles will appear here.")
@@ -151,13 +151,13 @@ class MainActivity:ComponentActivity(){
      else->{
       Row(Modifier.fillMaxWidth().padding(horizontal=18.dp),verticalAlignment=Alignment.CenterVertically){
        Text("Discover",color=Color.White,fontSize=24.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
-       TextButton(onClick={connect}){Icon(Icons.Default.Refresh,null);Text("Refresh")}
+       TextButton(onClick={connect()}){Icon(Icons.Default.Refresh,null);Text("Refresh")}
       }
       if(api==null)Column(Modifier.padding(20.dp)){
        Text("Connect your catalogue",color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold)
        Text("Enter your hosted HTTPS API address. This is required once; your laptop does not need to stay online.",color=Muted)
        OutlinedTextField(value=url,onValueChange={url=it},modifier=Modifier.fillMaxWidth(),label={Text("API server URL")},singleLine=true)
-       Button(onClick={connect},enabled=!loading&&url.startsWith("https://")){Text("Connect")}
+       Button(onClick={connect()},enabled=!loading&&url.startsWith("https://")){Text("Connect")}
       }else FilmList(films){selected=it}
      }
     }
