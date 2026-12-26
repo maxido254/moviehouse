@@ -5,12 +5,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -23,7 +21,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -43,7 +40,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Tab(val label: String) {
-    HOME("Home"), SEARCH("Search"), SAVED("My List"), DOWNLOADS("Downloads"), LIVE("Live TV")
+    HOME("Home"), SEARCH("Search"), SAVED("My List"), DOWNLOADS("Downloads")
 }
 
 @Composable
@@ -70,7 +67,6 @@ private fun MovieHouseApp() {
                             Tab.SEARCH -> Icons.Default.Search
                             Tab.SAVED -> Icons.Default.BookmarkBorder
                             Tab.DOWNLOADS -> Icons.Default.Download
-                            Tab.LIVE -> Icons.Default.LiveTv
                         }
                         NavigationBarItem(
                             selected = selected == tab,
@@ -90,11 +86,10 @@ private fun MovieHouseApp() {
             }
         ) { padding ->
             when (selected) {
-                Tab.HOME -> HomeScreen(padding, onSearch = { selected = Tab.SEARCH }, onLive = { selected = Tab.LIVE })
+                Tab.HOME -> HomeScreen(padding, onSearch = { selected = Tab.SEARCH })
                 Tab.SEARCH -> SearchScreen(padding, query, { query = it })
                 Tab.SAVED -> SimpleScreen(padding, Icons.Default.BookmarkBorder, "Your list, your way", "Save films and series here and they’ll be easy to find next time.")
                 Tab.DOWNLOADS -> SimpleScreen(padding, Icons.Default.Download, "Ready when you are", "Your downloaded videos will live here for offline watching on this phone.")
-                Tab.LIVE -> SimpleScreen(padding, Icons.Default.LiveTv, "Live, as it happens", "Choose a live channel when the TV guide is connected. Live broadcasts need an internet connection.")
             }
         }
     }
@@ -126,7 +121,7 @@ private fun Header() {
 }
 
 @Composable
-private fun HomeScreen(padding: PaddingValues, onSearch: () -> Unit, onLive: () -> Unit) {
+private fun HomeScreen(padding: PaddingValues, onSearch: () -> Unit) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(padding),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 28.dp),
@@ -155,7 +150,7 @@ private fun HomeScreen(padding: PaddingValues, onSearch: () -> Unit, onLive: () 
                         Text("THE MOVIEHOUSE EDIT", Modifier.padding(horizontal = 11.dp, vertical = 6.dp), color = Lavender, fontSize = 9.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold)
                     }
                     Spacer(Modifier.height(12.dp))
-                    Text("Stories worth\\nstaying in for.", color = White, fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("Stories worth\nstaying in for.", color = White, fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold)
                     Spacer(Modifier.height(7.dp))
                     Text("Find something that feels just right.", color = Color(0xFFD0C6E0), fontSize = 12.sp)
                     Spacer(Modifier.height(15.dp))
@@ -180,29 +175,11 @@ private fun HomeScreen(padding: PaddingValues, onSearch: () -> Unit, onLive: () 
             }
         }
         item {
-            SectionHeading("Make it a movie night", "Your catalogue will appear here")
+            SectionHeading("Make it a movie night", "Movies and series")
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 FeatureTile("Movies", "Big-screen stories", Icons.Default.Movie, Modifier.weight(1f), onSearch)
                 FeatureTile("Series", "One more episode", Icons.Default.Tv, Modifier.weight(1f), onSearch)
-            }
-        }
-        item {
-            Surface(
-                modifier = Modifier.fillMaxWidth().clickable { onLive() },
-                shape = RoundedCornerShape(20.dp), color = SurfaceDark
-            ) {
-                Row(Modifier.padding(17.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(43.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF35234F)), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.LiveTv, contentDescription = null, tint = Lavender)
-                    }
-                    Spacer(Modifier.width(13.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Fancy live TV?", color = White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        Text("Catch live channels while you’re online.", color = SoftText, fontSize = 11.sp)
-                    }
-                    Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Lavender)
-                }
             }
         }
         item {
@@ -254,7 +231,7 @@ private fun SearchScreen(padding: PaddingValues, query: String, onQuery: (String
         Spacer(Modifier.height(24.dp))
         Text("A good place to start", color = White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
-        Text("Try a title, or browse by mood from the Home tab. Movie search will become active when the MovieBox connection is configured.", color = SoftText, fontSize = 12.sp, lineHeight = 19.sp)
+        Text("Search for a title or browse the movie and series collections from Home.", color = SoftText, fontSize = 12.sp, lineHeight = 19.sp)
     }
 }
 
