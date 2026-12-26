@@ -1,15 +1,17 @@
 package com.maxido.moviehouse
 
+import android.app.DownloadManager
+import android.content.Context
+import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -17,237 +19,175 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import coil.compose.AsyncImage
+import com.google.gson.JsonObject
+import com.maxido.moviehouse.data.MovieBoxApi
+import kotlinx.coroutines.launch
 
-private val Background = Color(0xFF090711)
-private val SurfaceDark = Color(0xFF171326)
-private val SurfaceLight = Color(0xFF211A35)
-private val Purple = Color(0xFF9B72FF)
-private val Lavender = Color(0xFFD8C8FF)
-private val SoftText = Color(0xFFAAA2BB)
-private val White = Color(0xFFF9F6FF)
-
-class MainActivity : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContent { MovieHouseApp() }
-    }
+private val Bg=Color(0xFF090711)
+private val Panel=Color(0xFF171326)
+private val Accent=Color(0xFFB99AFF)
+private val Muted=Color(0xFFAAA2BB)
+private data class Film(val title:String,val poster:String,val slug:String,val id:String,val badge:String="")
+private fun JsonObject.text(k:String)=get(k)?.takeIf{it.isJsonPrimitive}?.asString.orEmpty()
+private fun parse(root:JsonObject):List<Film> {
+ val out=linkedMapOf<String,Film>()
+ root.getAsJsonArray("sections")?.forEach { sec ->
+  sec.asJsonObject.getAsJsonArray("items")?.forEach { raw ->
+   val o=raw.asJsonObject; val id=o.text("subject_id"); val title=o.text("name")
+   if(id.isNotBlank() && title.isNotBlank()) out[id]=Film(title,o.text("poster_url"),o.text("slug"),id,o.text("badge"))
+  }
+ }
+ root.getAsJsonArray("items")?.forEach { raw ->
+  val o=raw.asJsonObject; val id=o.text("subject_id"); val title=o.text("name")
+  if(id.isNotBlank() && title.isNotBlank()) out[id]=Film(title,o.text("poster_url"),o.text("slug"),id)
+ }
+ return out.values.toList()
 }
 
-private enum class Tab(val label: String) {
-    HOME("Home"), SEARCH("Search"), SAVED("My List"), DOWNLOADS("Downloads")
+class MainActivity:ComponentActivity(){
+ override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{MovieHouse(this)}}
 }
 
-@Composable
-private fun MovieHouseApp() {
-    var selected by remember { mutableStateOf(Tab.HOME) }
-    var query by remember { mutableStateOf("") }
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Purple, secondary = Lavender, background = Background,
-            surface = SurfaceDark, onBackground = White, onSurface = White
-        )
-    ) {
-        Scaffold(
-            containerColor = Background,
-            bottomBar = {
-                NavigationBar(
-                    containerColor = Color(0xFF100D1B),
-                    contentColor = SoftText,
-                    tonalElevation = 0.dp
-                ) {
-                    Tab.entries.forEach { tab ->
-                        val icon = when (tab) {
-                            Tab.HOME -> Icons.Default.Home
-                            Tab.SEARCH -> Icons.Default.Search
-                            Tab.SAVED -> Icons.Default.BookmarkBorder
-                            Tab.DOWNLOADS -> Icons.Default.Download
-                        }
-                        NavigationBarItem(
-                            selected = selected == tab,
-                            onClick = { selected = tab },
-                            icon = { Icon(icon, contentDescription = tab.label, modifier = Modifier.size(21.dp)) },
-                            label = { Text(tab.label, fontSize = 10.sp, maxLines = 1) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = Lavender,
-                                selectedTextColor = Lavender,
-                                indicatorColor = Color(0xFF30234D),
-                                unselectedIconColor = SoftText,
-                                unselectedTextColor = SoftText
-                            )
-                        )
-                    }
-                }
-            }
-        ) { padding ->
-            when (selected) {
-                Tab.HOME -> HomeScreen(padding, onSearch = { selected = Tab.SEARCH })
-                Tab.SEARCH -> SearchScreen(padding, query, { query = it })
-                Tab.SAVED -> SimpleScreen(padding, Icons.Default.BookmarkBorder, "Your list, your way", "Save films and series here and they’ll be easy to find next time.")
-                Tab.DOWNLOADS -> SimpleScreen(padding, Icons.Default.Download, "Ready when you are", "Your downloaded videos will live here for offline watching on this phone.")
-            }
-        }
+@Composable private fun MovieHouse(ctx:Context){
+ val scope= rememberCoroutineScope()
+ val prefs=ctx.getSharedPreferences("moviehouse",Context.MODE_PRIVATE)
+ var url by remember{mutableStateOf(prefs.getString("api_url",BuildConfig.MOVIEHOUSE_API_BASE_URL).orEmpty())}
+ var api by remember{mutableStateOf<MovieBoxApi?>(null)}
+ var tab by remember{mutableStateOf("Home")}
+ var query by remember{mutableStateOf("")}
+ var films by remember{mutableStateOf(emptyList<Film>())}
+ var selected by remember{mutableStateOf<Film?>(null)}
+ var video by remember{mutableStateOf<String?>(null)}
+ var error by remember{mutableStateOf<String?>(null)}
+ var loading by remember{mutableStateOf(false)}
+ var description by remember{mutableStateOf("")}
+ fun connect(){
+  scope.launch{
+   loading=true;error=null
+   try{
+    val endpoint=url.trim().let{if(it.endsWith("/"))it else "$it/"}
+    val service=MovieBoxApi.create(endpoint);service.health()
+    api=service;url=endpoint;prefs.edit().putString("api_url",endpoint).apply()
+    films=parse(service.home())
+    if(films.isEmpty())error="The catalogue returned no titles."
+   }catch(e:Exception){error=e.message ?: "Could not connect to catalogue."}
+   loading=false
+  }
+ }
+ LaunchedEffect(Unit){if(url.startsWith("https://")&&!url.contains("example.invalid"))connect()}
+ MaterialTheme(colorScheme=darkColorScheme(primary=Accent,background=Bg,surface=Panel)){
+  Scaffold(containerColor=Bg,bottomBar={
+   NavigationBar(containerColor=Color(0xFF100D1B)){
+    listOf("Home","Search","My List","Downloads").forEach{t->
+     val icon=when(t){"Home"->Icons.Default.Home;"Search"->Icons.Default.Search;"My List"->Icons.Default.BookmarkBorder;else->Icons.Default.Download}
+     NavigationBarItem(selected=tab==t,onClick={tab=t;selected=null;video=null},icon={Icon(icon,null)},label={Text(t,fontSize=10.sp)})
     }
+   }
+  }){pad->
+   Column(Modifier.fillMaxSize().padding(pad)){
+    Row(Modifier.fillMaxWidth().padding(18.dp),verticalAlignment=Alignment.CenterVertically){
+     Column(Modifier.weight(1f)){Text("MOVIEHOUSE",color=Accent,fontSize=22.sp,fontWeight=FontWeight.Black);Text("Movies worth your time",color=Muted,fontSize=11.sp)}
+     Icon(if(api==null)Icons.Default.CloudOff else Icons.Default.CloudDone,null,tint=Accent)
+    }
+    when{
+     video!=null->Player(ctx,video!!,selected?.title ?: "Now playing"){video=null}
+     selected!=null->Column(Modifier.fillMaxSize().padding(20.dp)){
+      TextButton(onClick={selected=null}){Icon(Icons.Default.ArrowBack,null);Text("Back")}
+      Text(selected!!.title,color=Color.White,fontSize=25.sp,fontWeight=FontWeight.Bold)
+      if(description.isNotBlank())Text(description,color=Muted,modifier=Modifier.padding(vertical=12.dp))
+      Button(enabled=api!=null,onClick={
+       val f=selected!!
+       scope.launch{
+        loading=true;error=null
+        try{
+         val d=api!!.detail(f.slug);val data=d.getAsJsonObject("data")?:d
+         description=data.getAsJsonObject("subject")?.text("description") ?: data.text("description")
+         val s=api!!.stream(f.id,f.slug)
+         val sources=s.getAsJsonArray("sources")
+         val media=sources?.firstOrNull()?.asJsonObject?.text("url")
+         if(media.isNullOrBlank())error="No playable source was returned for this title." else video=media
+        }catch(e:Exception){error=e.message ?: "Unable to resolve playback."}
+        loading=false
+       }
+      }){Icon(Icons.Default.PlayArrow,null);Text("Play")}
+      OutlinedButton(enabled=api!=null,onClick={
+       val f=selected!!
+       scope.launch{
+        try{
+         val s=api!!.stream(f.id,f.slug);val media=s.getAsJsonArray("sources")?.firstOrNull()?.asJsonObject?.text("url")
+         if(media.isNullOrBlank())error="No downloadable source is available."
+         else{
+          val req=DownloadManager.Request(Uri.parse(media)).setTitle(f.title).setDescription("MovieHouse download")
+           .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+           .setDestinationInExternalPublicDir(Environment.DIRECTORY_MOVIES,"MovieHouse/"+f.title.replace(Regex("[^A-Za-z0-9._ -]"),"")+".mp4")
+          (ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
+          error="Download queued. Check your phone's download notification."
+         }
+        }catch(e:Exception){error=e.message ?: "Download failed."}
+       }
+      }){Icon(Icons.Default.Download,null);Text("Download")}
+      error?.let{Text(it,color=Color(0xFFFF9B9B))}
+     }
+     tab=="Search"->Column(Modifier.fillMaxSize().padding(horizontal=16.dp)){
+      OutlinedTextField(value=query,onValueChange={query=it},modifier=Modifier.fillMaxWidth(),singleLine=true,label={Text("Search movies and series")},trailingIcon={
+       IconButton(onClick={
+        scope.launch{if(query.isNotBlank()&&api!=null){loading=true;error=null;try{films=parse(api!!.search(query))}catch(e:Exception){error=e.message ?: "Search failed"};loading=false}}
+       }){Icon(Icons.Default.Search,null)}
+      })
+      TextButton(onClick={connect}){Text("Search")}
+      FilmList(films){selected=it}
+     }
+     tab=="My List"->Blank("Your saved titles will appear here.")
+     tab=="Downloads"->Blank("Downloads are saved in Movies/MovieHouse on your phone.")
+     else->{
+      Row(Modifier.fillMaxWidth().padding(horizontal=18.dp),verticalAlignment=Alignment.CenterVertically){
+       Text("Discover",color=Color.White,fontSize=24.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
+       TextButton(onClick={connect}){Icon(Icons.Default.Refresh,null);Text("Refresh")}
+      }
+      if(api==null)Column(Modifier.padding(20.dp)){
+       Text("Connect your catalogue",color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold)
+       Text("Enter your hosted HTTPS API address. This is required once; your laptop does not need to stay online.",color=Muted)
+       OutlinedTextField(value=url,onValueChange={url=it},modifier=Modifier.fillMaxWidth(),label={Text("API server URL")},singleLine=true)
+       Button(onClick={connect},enabled=!loading&&url.startsWith("https://")){Text("Connect")}
+      }else FilmList(films){selected=it}
+     }
+    }
+    if(loading)LinearProgressIndicator(Modifier.fillMaxWidth())
+    error?.let{Text(it,color=Color(0xFFFF9B9B),modifier=Modifier.padding(14.dp))}
+   }
+  }
+ }
 }
 
-@Composable
-private fun Header() {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.size(42.dp).clip(RoundedCornerShape(14.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFFB18CFF), Color(0xFF6036C8)))),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = White, modifier = Modifier.size(28.dp))
-        }
-        Spacer(Modifier.width(11.dp))
-        Column(Modifier.weight(1f)) {
-            Text("MOVIE", color = SoftText, fontSize = 9.sp, letterSpacing = 3.sp, fontWeight = FontWeight.Bold)
-            Text("HOUSE", color = White, fontSize = 22.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Black)
-        }
-        Surface(color = SurfaceLight, shape = CircleShape) {
-            Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFF9B83FF)))
-                Spacer(Modifier.width(7.dp))
-                Text("YOUR MOVIE SPACE", color = Lavender, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = .5.sp)
-            }
-        }
-    }
+@Composable private fun FilmList(films:List<Film>,onSelect:(Film)->Unit){
+ if(films.isEmpty()){Blank("No titles found. Refresh the catalogue or search for a title.");return}
+ LazyColumn(contentPadding=PaddingValues(14.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+  items(films){f->
+   Row(Modifier.fillMaxWidth().background(Panel,RoundedCornerShape(14.dp)).clickable{onSelect(f)}.padding(9.dp),verticalAlignment=Alignment.CenterVertically){
+    AsyncImage(model=f.poster,contentDescription=f.title,modifier=Modifier.size(76.dp,104.dp))
+    Spacer(Modifier.width(13.dp))
+    Column(Modifier.weight(1f)){Text(f.title,color=Color.White,fontWeight=FontWeight.SemiBold);if(f.badge.isNotBlank())Text(f.badge,color=Accent,fontSize=11.sp);Text("View details",color=Muted,fontSize=11.sp)}
+    Icon(Icons.Default.ChevronRight,null,tint=Muted)
+   }
+  }
+ }
 }
-
-@Composable
-private fun HomeScreen(padding: PaddingValues, onSearch: () -> Unit) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(padding),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(23.dp)
-    ) {
-        item { Header() }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Good evening.", color = White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-                    Text("Settle in. Your next favourite is waiting.", color = SoftText, fontSize = 13.sp)
-                }
-                IconButton(onClick = onSearch, modifier = Modifier.clip(CircleShape).background(SurfaceDark)) {
-                    Icon(Icons.Default.Search, contentDescription = "Search", tint = Lavender)
-                }
-            }
-        }
-        item {
-            Box(
-                Modifier.fillMaxWidth().height(245.dp).clip(RoundedCornerShape(28.dp))
-                    .background(Brush.linearGradient(listOf(Color(0xFF493078), Color(0xFF211632), Color(0xFF15101F))))
-            ) {
-                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0x223D246B), Color.Transparent))))
-                Column(Modifier.align(Alignment.BottomStart).padding(22.dp)) {
-                    Surface(color = Color(0x337E5BD0), shape = CircleShape) {
-                        Text("THE MOVIEHOUSE EDIT", Modifier.padding(horizontal = 11.dp, vertical = 6.dp), color = Lavender, fontSize = 9.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Text("Stories worth\nstaying in for.", color = White, fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold)
-                    Spacer(Modifier.height(7.dp))
-                    Text("Find something that feels just right.", color = Color(0xFFD0C6E0), fontSize = 12.sp)
-                    Spacer(Modifier.height(15.dp))
-                    Button(onClick = onSearch, shape = CircleShape, contentPadding = PaddingValues(horizontal = 19.dp, vertical = 10.dp), colors = ButtonDefaults.buttonColors(containerColor = Lavender, contentColor = Color(0xFF24163D))) {
-                        Icon(Icons.Default.Explore, contentDescription = null, modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.width(7.dp))
-                        Text("Explore movies", fontWeight = FontWeight.Bold)
-                    }
-                }
-                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = Color(0x55E4D8FF), modifier = Modifier.align(Alignment.TopEnd).padding(25.dp).size(42.dp))
-            }
-        }
-        item {
-            SectionHeading("Pick your mood", "A little inspiration")
-            Spacer(Modifier.height(12.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                items(listOf("Feel-good", "Thrillers", "Adventure", "Romance", "Comedy", "Sci-fi")) { mood ->
-                    Surface(color = SurfaceDark, shape = CircleShape, modifier = Modifier.clickable { onSearch() }) {
-                        Text(mood, Modifier.padding(horizontal = 16.dp, vertical = 11.dp), color = Lavender, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    }
-                }
-            }
-        }
-        item {
-            SectionHeading("Make it a movie night", "Movies and series")
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                FeatureTile("Movies", "Big-screen stories", Icons.Default.Movie, Modifier.weight(1f), onSearch)
-                FeatureTile("Series", "One more episode", Icons.Default.Tv, Modifier.weight(1f), onSearch)
-            }
-        }
-        item {
-            Text("Made for your downtime.", color = Color(0xFF777087), fontSize = 11.sp, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        }
-    }
-}
-
-@Composable
-private fun SectionHeading(title: String, subtitle: String) {
-    Column {
-        Text(title, color = White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        Text(subtitle, color = SoftText, fontSize = 11.sp)
-    }
-}
-
-@Composable
-private fun FeatureTile(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier, onClick: () -> Unit) {
-    Surface(modifier.clickable { onClick() }, color = SurfaceDark, shape = RoundedCornerShape(19.dp)) {
-        Column(Modifier.padding(16.dp)) {
-            Icon(icon, contentDescription = null, tint = Lavender, modifier = Modifier.size(25.dp))
-            Spacer(Modifier.height(17.dp))
-            Text(title, color = White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-            Text(subtitle, color = SoftText, fontSize = 10.sp)
-        }
-    }
-}
-
-@Composable
-private fun SearchScreen(padding: PaddingValues, query: String, onQuery: (String) -> Unit) {
-    Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp, vertical = 24.dp)) {
-        Header()
-        Spacer(Modifier.height(30.dp))
-        Text("What are we watching?", color = White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-        Text("Search for a film, a series, or a feeling.", color = SoftText, fontSize = 12.sp)
-        Spacer(Modifier.height(18.dp))
-        OutlinedTextField(
-            value = query, onValueChange = onQuery, modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("Movie or series title", color = SoftText) },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = Lavender) },
-            trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { onQuery("") }) { Icon(Icons.Default.Close, contentDescription = "Clear") } },
-            singleLine = true, shape = RoundedCornerShape(17.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = Purple, unfocusedBorderColor = Color(0xFF3A324B),
-                focusedTextColor = White, unfocusedTextColor = White,
-                cursorColor = Lavender
-            )
-        )
-        Spacer(Modifier.height(24.dp))
-        Text("A good place to start", color = White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(8.dp))
-        Text("Search for a title or browse the movie and series collections from Home.", color = SoftText, fontSize = 12.sp, lineHeight = 19.sp)
-    }
-}
-
-@Composable
-private fun SimpleScreen(padding: PaddingValues, icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, description: String) {
-    Column(
-        Modifier.fillMaxSize().padding(padding).padding(horizontal = 28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Box(Modifier.size(86.dp).clip(RoundedCornerShape(28.dp)).background(Brush.linearGradient(listOf(Color(0xFF493078), Color(0xFF241A36)))), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = Lavender, modifier = Modifier.size(38.dp))
-        }
-        Spacer(Modifier.height(22.dp))
-        Text(title, color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(9.dp))
-        Text(description, color = SoftText, fontSize = 13.sp, lineHeight = 20.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-    }
+@Composable private fun Blank(message:String){Box(Modifier.fillMaxSize().padding(26.dp),contentAlignment=Alignment.Center){Text(message,color=Muted)}}
+@Composable private fun Player(ctx:Context,url:String,title:String,onBack:()->Unit){
+ val player= remember(url){ExoPlayer.Builder(ctx).build().apply{setMediaItem(MediaItem.fromUri(url));prepare();playWhenReady=true}}
+ DisposableEffect(player){onDispose{player.release()}}
+ Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.Center){
+  TextButton(onClick=onBack){Icon(Icons.Default.ArrowBack,null);Text("Back")}
+  Text(title,color=Color.White,modifier=Modifier.padding(12.dp))
+  AndroidView(factory={PlayerView(it).apply{player.also{this.player=it};useController=true}},modifier=Modifier.fillMaxWidth().aspectRatio(16f/9f))
+ }
 }
