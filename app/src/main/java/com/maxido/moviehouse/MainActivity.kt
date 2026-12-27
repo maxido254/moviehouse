@@ -274,7 +274,7 @@ private fun MovieHouse(ctx: Context) {
                         }) { Icon(Icons.Default.Download, null); Text("Download") }
 
                         OutlinedButton(onClick = {
-                            val id = film.id
+                            val id = selected!!.id
                             val next = savedIds.toMutableSet().apply {
                                 if (contains(id)) remove(id) else add(id)
                             }.toSet()
@@ -283,7 +283,7 @@ private fun MovieHouse(ctx: Context) {
                                 .edit().putStringSet("saved_ids", next).apply()
                         }) {
                             Icon(Icons.Default.BookmarkBorder, null)
-                            Text(if (film.id in savedIds) "Remove from My List" else "Add to My List")
+                            Text(if (selected!!.id in savedIds) "Remove from My List" else "Add to My List")
                         }
                     }
 
