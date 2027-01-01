@@ -306,7 +306,7 @@ private fun MovieHouse(ctx: Context) {
                                         if (query.isNotBlank()) {
                                             loading = true; error = null
                                             try {
-                                                films = parseFilms(api.search(mapOf("keyword" to query, "page" to 1, "pageSize" to 20)))
+                                                films = parseFilms(api.search(query = query, page = 1, pageSize = 20))
                                                 if (films.isEmpty()) error = "No matching titles were returned."
                                             } catch (e: CancellationException) {
                                                 throw e
