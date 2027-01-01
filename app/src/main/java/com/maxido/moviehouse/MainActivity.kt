@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.os.Environment
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -20,6 +21,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -205,7 +208,12 @@ private fun MovieHouse(ctx: Context) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("MOVIEHOUSE", color = Accent, fontSize = 22.sp, fontWeight = FontWeight.Black)
+                        Image(
+                            painter = painterResource(id = R.drawable.moviehouse_logo),
+                            contentDescription = "MovieHouse logo",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(width = 112.dp, height = 86.dp)
+                        )
                         Text("Movies worth your time", color = Muted, fontSize = 11.sp)
                     }
                     Icon(
